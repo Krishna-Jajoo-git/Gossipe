@@ -1,0 +1,388 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  SYSTEM_ADMIN
+}
+
+enum CommunityRole {
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum MemberStatus {
+  ACTIVE
+  MUTED
+  BANNED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+}
+
+enum RetentionMode {
+  NORMAL
+  VIEW_ONCE
+}
+
+enum MediaStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  DELETED
+}
+
+enum DeletionStatus {
+  NONE
+  PENDING
+  DELETED
+  FAILED
+}
+
+enum MediaViewStatus {
+  VIEWED
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  RESOLVED
+  DISMISSED
+}
+
+enum ModerationActionType {
+  DELETE_MESSAGE
+  MUTE
+  UNMUTE
+  BAN
+  UNBAN
+  PROMOTE_MOD
+  DEMOTE_MOD
+  REMOVE_MEMBER
+}
+
+model User {
+  id                String   @id @default(uuid()) @db.Uuid
+  fullName          String
+  email             String   @unique
+  passwordHash      String
+  collegeName       String
+  isVerifiedCollege Boolean  @default(false)
+  role              UserRole @default(USER)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  refreshTokens       RefreshToken[]
+  createdCommunities  Community[]         @relation("CommunityCreator")
+  memberships         CommunityMember[]
+  invitationsCreated  InvitationCode[]
+  anonymousIdentities AnonymousIdentity[]
+  messages            Message[]
+  reactions           MessageReaction[]
+  conversationMembers ConversationMember[]
+  uploadedMedia       Media[]
+  mediaViews          MediaView[]
+  reportsFiled        Report[]            @relation("ReportReporter")
+  reportsReceived     Report[]            @relation("ReportReportedUser")
+  blocksInitiated     Block[]             @relation("BlockBlocker")
+  blocksReceived      Block[]             @relation("BlockBlocked")
+  moderationActionsAsActor  ModerationAction[] @relation("ModerationActor")
+  moderationActionsAsTarget ModerationAction[] @relation("ModerationTarget")
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Community {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  collegeName String
+  department  String
+  course      String
+  section     String?
+  description String?
+  creatorId   String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  creator           User                @relation("CommunityCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  members           CommunityMember[]
+  invitations       InvitationCode[]
+  identities        AnonymousIdentity[]
+  messages          Message[]
+  conversations     Conversation[]
+  media             Media[]
+  reports           Report[]
+  moderationActions ModerationAction[]
+  blocks            Block[]
+
+  @@index([collegeName])
+  @@index([creatorId])
+}
+
+model CommunityMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @db.Uuid
+  communityId String        @db.Uuid
+  role        CommunityRole @default(MEMBER)
+  status      MemberStatus  @default(ACTIVE)
+  mutedUntil  DateTime?
+  joinedAt    DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, communityId])
+  @@index([communityId, status])
+}
+
+model InvitationCode {
+  id          String    @id @default(uuid()) @db.Uuid
+  communityId String    @db.Uuid
+  createdById String    @db.Uuid
+  codeHash    String    @unique
+  codeHint    String
+  maxUses     Int?
+  usedCount   Int       @default(0)
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  createdBy User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([communityId, isActive])
+}
+
+model AnonymousIdentity {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  communityId String   @db.Uuid
+  displayName String
+  avatarColor String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community           Community            @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  messages            Message[]
+  reactions           MessageReaction[]
+  conversationMembers ConversationMember[]
+
+  @@unique([userId, communityId])
+  @@unique([communityId, displayName])
+  @@index([communityId])
+}
+
+model Conversation {
+  id          String   @id @default(uuid()) @db.Uuid
+  communityId String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  community Community            @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  members   ConversationMember[]
+  messages  Message[]
+  media     Media[]
+
+  @@index([communityId])
+}
+
+model ConversationMember {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @db.Uuid
+  userId         String    @db.Uuid
+  identityId     String    @db.Uuid
+  joinedAt       DateTime  @default(now())
+  lastReadAt     DateTime?
+
+  conversation Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  identity     AnonymousIdentity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id              String    @id @default(uuid()) @db.Uuid
+  clientMessageId String?   @unique
+  communityId     String?   @db.Uuid
+  conversationId  String?   @db.Uuid
+  senderId        String    @db.Uuid
+  identityId      String    @db.Uuid
+  replyToId       String?   @db.Uuid
+  content         String
+  isEdited        Boolean   @default(false)
+  editedAt        DateTime?
+  isDeleted       Boolean   @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  community    Community?        @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  conversation Conversation?     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User              @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  identity     AnonymousIdentity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+  replyTo      Message?          @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]         @relation("MessageReplies")
+  reactions    MessageReaction[]
+  media        Media?
+  reports      Report[]
+  moderationActions ModerationAction[]
+
+  @@index([communityId, createdAt])
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model MessageReaction {
+  id         String   @id @default(uuid()) @db.Uuid
+  messageId  String   @db.Uuid
+  userId     String   @db.Uuid
+  identityId String   @db.Uuid
+  emoji      String
+  createdAt  DateTime @default(now())
+
+  message  Message           @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  identity AnonymousIdentity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+}
+
+model Media {
+  id               String         @id @default(uuid()) @db.Uuid
+  uploaderId       String         @db.Uuid
+  messageId        String?        @unique @db.Uuid
+  communityId      String?        @db.Uuid
+  conversationId   String?        @db.Uuid
+  storageKey       String         @unique
+  thumbnailKey     String?
+  mediaType        MediaType
+  mimeType         String
+  fileSize         Int
+  originalFilename String
+  contentHash      String?
+  retentionMode    RetentionMode  @default(NORMAL)
+  status           MediaStatus    @default(PENDING)
+  deletionStatus   DeletionStatus @default(NONE)
+  retryCount       Int            @default(0)
+  lastError        String?
+  uploadedAt       DateTime       @default(now())
+  expiresAt        DateTime
+  deletedAt        DateTime?
+
+  uploader     User          @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  message      Message?      @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  community    Community?    @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  views        MediaView[]
+
+  @@index([expiresAt, deletionStatus])
+  @@index([uploaderId, uploadedAt])
+  @@index([communityId])
+  @@index([conversationId])
+}
+
+model MediaView {
+  id          String          @id @default(uuid()) @db.Uuid
+  mediaId     String          @db.Uuid
+  recipientId String          @db.Uuid
+  status      MediaViewStatus @default(VIEWED)
+  viewedAt    DateTime        @default(now())
+
+  media     Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  recipient User  @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([mediaId, recipientId])
+  @@index([mediaId])
+}
+
+model Report {
+  id             String       @id @default(uuid()) @db.Uuid
+  reporterId     String       @db.Uuid
+  reportedUserId String       @db.Uuid
+  messageId      String?      @db.Uuid
+  communityId    String       @db.Uuid
+  reason         String
+  description    String?
+  status         ReportStatus @default(OPEN)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  reporter     User      @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser User      @relation("ReportReportedUser", fields: [reportedUserId], references: [id], onDelete: Cascade)
+  message      Message?  @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  community    Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  actions      ModerationAction[]
+
+  @@index([communityId, status])
+  @@index([reportedUserId])
+}
+
+model Block {
+  id            String   @id @default(uuid()) @db.Uuid
+  blockerId     String   @db.Uuid
+  blockedUserId String   @db.Uuid
+  communityId   String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  blocker     User       @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedUser User       @relation("BlockBlocked", fields: [blockedUserId], references: [id], onDelete: Cascade)
+  community   Community? @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedUserId])
+  @@index([blockerId])
+}
+
+model ModerationAction {
+  id           String               @id @default(uuid()) @db.Uuid
+  communityId  String               @db.Uuid
+  actorId      String               @db.Uuid
+  targetUserId String?              @db.Uuid
+  messageId    String?              @db.Uuid
+  reportId     String?              @db.Uuid
+  actionType   ModerationActionType
+  reason       String?
+  expiresAt    DateTime?
+  createdAt    DateTime             @default(now())
+
+  community  Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  actor      User      @relation("ModerationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  targetUser User?     @relation("ModerationTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  message    Message?  @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  report     Report?   @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  @@index([communityId, createdAt])
+}
+
