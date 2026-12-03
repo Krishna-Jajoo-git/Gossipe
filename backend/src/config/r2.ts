@@ -7,10 +7,13 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import fs from 'fs/promises';
+import os from 'os';
 import path from 'path';
 import { env, isR2Configured } from './env';
 
-const LOCAL_FALLBACK_DIR = path.resolve(process.cwd(), '.r2-local-dev');
+const LOCAL_FALLBACK_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'gossipe-r2-dev')
+  : path.resolve(process.cwd(), '.r2-local-dev');
 
 const r2Client = isR2Configured
   ? new S3Client({
