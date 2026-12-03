@@ -12,6 +12,7 @@ import mediaRoutes from './modules/media/media.routes';
 import messagesRoutes from './modules/messages/messages.routes';
 import moderationRoutes from './modules/moderation/moderation.routes';
 import usersRoutes from './modules/users/users.routes';
+import { runMediaExpirySweep } from './workers/mediaExpiry';
 
 export function createApp() {
   const app = express();
@@ -29,6 +30,20 @@ export function createApp() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ success: true, status: 'ok', service: 'gossipe-api' });
+  });
+
+  app.get('/api/internal/media-expiry', async (req, res, next) => {
+    try {
+      const cronSecret = process.env.CRON_SECRET;
+      if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}`) {
+        res.status(401).json({ success: false, error: { message: 'Unauthorized' } });
+        return;
+      }
+      const result = await runMediaExpirySweep();
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.use('/api/auth', authRoutes);

@@ -76,6 +76,27 @@ export function CommunityChatPage() {
     };
   }, [communityId]);
 
+  // Fallback polling when Socket.IO WebSockets are unavailable (e.g. Vercel Serverless)
+  useEffect(() => {
+    if (!communityId) return;
+    const interval = window.setInterval(() => {
+      const socket = getSocket();
+      if (socket?.connected) return;
+      apiClient
+        .get(`/communities/${communityId}/messages`)
+        .then((res) => {
+          const incoming = res.data.data.messages as MessageDTO[];
+          setMessages((prev) => {
+            const existingIds = new Set(prev.map((m) => m.id));
+            const added = incoming.filter((m) => !existingIds.has(m.id));
+            return added.length > 0 ? [...prev, ...added] : prev;
+          });
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(interval);
+  }, [communityId]);
+
   useEffect(() => {
     if (!communityId) return;
     const socket = getSocket();

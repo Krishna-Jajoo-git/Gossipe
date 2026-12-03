@@ -42,6 +42,24 @@ export function DirectMessagesPage() {
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'auto' }), 50);
       })
       .catch((err) => setError(getApiErrorMessage(err)));
+
+    const interval = window.setInterval(() => {
+      const socket = getSocket();
+      if (socket?.connected) return;
+      apiClient
+        .get(`/conversations/${activeId}/messages`)
+        .then((res) => {
+          const incoming = res.data.data.messages as MessageDTO[];
+          setMessages((prev) => {
+            const existingIds = new Set(prev.map((m) => m.id));
+            const added = incoming.filter((m) => !existingIds.has(m.id));
+            return added.length > 0 ? [...prev, ...added] : prev;
+          });
+        })
+        .catch(() => {});
+    }, 3000);
+
+    return () => window.clearInterval(interval);
   }, [activeId]);
 
   useEffect(() => {
